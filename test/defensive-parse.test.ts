@@ -81,8 +81,8 @@ describe('defensive transcript parsing (HARD RULE: never throw on drifted JSON)'
       { type: 'tool_use', id: '7', toolName: 'ExitPlanMode', summary: '', input: null },
     ];
     const metaEvents: StoredEvent[] = [
-      { seq: 1, sessionId: 's', id: 'm1', kind: 'meta', role: null, ts: 0, body: null },
-      { seq: 2, sessionId: 's', id: 'm2', kind: 'meta', role: null, ts: 0, body: { label: 'queue-operation', raw: null } },
+      { seq: 1, id: 'm1', kind: 'meta', role: null, ts: 0, body: null },
+      { seq: 2, id: 'm2', kind: 'meta', role: null, ts: 0, body: { label: 'queue-operation', raw: null } },
     ];
     for (const dialect of [claudeCodeDialect, codexDialect, genericDialect]) {
       for (const b of blocks) {
