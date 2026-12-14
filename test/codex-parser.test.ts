@@ -179,6 +179,13 @@ describe('codexAdapter.parseLine', () => {
     expect(ev.blocks[1]).toMatchObject({ type: 'tool_result', toolUseId: 'exec-1',
       summary: '2 results', isError: false,
       output: 'About READMEs\n  https://docs.github.com/readmes\nSecond\n  https://example.com/2' });
+    // the count is the entries listed, not the raw array length
+    const [drifted] = adapter.parseLine(line('event_msg', { type: 'item_completed',
+      item: { type: 'Extension', kind: 'web.search', id: 'exec-3', query: 'q',
+        results: [null, 42, 'str', {}, { title: 'Only', url: 'https://example.com/only' }] } }), ctx);
+    if (drifted?.kind !== 'message') throw new Error('unreachable');
+    expect(drifted.blocks[1]).toMatchObject({ type: 'tool_result',
+      summary: '1 results', output: 'Only\n  https://example.com/only' });
     // an unobserved Extension kind is still unknown, not a bogus search
     expect(adapter.parseLine(line('event_msg', { type: 'item_completed',
       item: { type: 'Extension', kind: 'future.kind', id: 'e2' } }), ctx)[0])

@@ -1,5 +1,6 @@
 import { type ChildProcess, type ChildProcessWithoutNullStreams, execFile, spawn } from 'node:child_process';
 import path from 'node:path';
+import { asRecord } from '../adapters/util.js';
 import { readConfig, responderSettings } from '../shared/config.js';
 import { composePrompt } from './prompt.js';
 import { ANTHROPIC_OPTIONS, type Responder, type ResponderRequest } from './types.js';
@@ -72,14 +73,20 @@ interface StreamLine {
   is_error?: boolean;
 }
 
+/** One stream-json stdout line as an object, or null — unparseable, or JSON
+ *  that is null, a primitive, or an array. */
+function parseStreamLine(line: string): StreamLine | null {
+  try {
+    return asRecord(JSON.parse(line)) as StreamLine | null;
+  } catch {
+    return null;
+  }
+}
+
 /** Extract answer text from one stream-json stdout line ('' if none). */
 export function textFromStreamLine(line: string): string {
-  let parsed: StreamLine;
-  try {
-    parsed = JSON.parse(line) as StreamLine;
-  } catch {
-    return '';
-  }
+  const parsed = parseStreamLine(line);
+  if (!parsed) return '';
   if (parsed.type === 'stream_event'
       && parsed.event?.type === 'content_block_delta'
       && parsed.event.delta?.type === 'text_delta') {
@@ -91,12 +98,8 @@ export function textFromStreamLine(line: string): string {
 /** The model that is answering, from the stream's opening `system/init`
  *  line ('' if none) — resolved, so `--model sonnet` reports the full id. */
 export function modelFromStreamLine(line: string): string {
-  let parsed: StreamLine;
-  try {
-    parsed = JSON.parse(line) as StreamLine;
-  } catch {
-    return '';
-  }
+  const parsed = parseStreamLine(line);
+  if (!parsed) return '';
   return parsed.type === 'system' && parsed.subtype === 'init' && typeof parsed.model === 'string'
     ? parsed.model : '';
 }
@@ -121,16 +124,12 @@ function statusTarget(arg: string, ctx?: { sessionFilePath?: string; projectDir?
 
 export function statusFromStreamLine(line: string,
     ctx?: { sessionFilePath?: string; projectDir?: string | null }): string {
-  let parsed: StreamLine;
-  try {
-    parsed = JSON.parse(line) as StreamLine;
-  } catch {
-    return '';
-  }
-  if (parsed.type !== 'assistant' || !Array.isArray(parsed.message?.content)) return '';
-  for (const block of parsed.message.content as Record<string, unknown>[]) {
-    if (block.type !== 'tool_use') continue;
-    const input = (block.input ?? {}) as Record<string, unknown>;
+  const parsed = parseStreamLine(line);
+  if (!parsed || parsed.type !== 'assistant' || !Array.isArray(parsed.message?.content)) return '';
+  for (const raw of parsed.message.content as unknown[]) {
+    const block = asRecord(raw);
+    if (block?.type !== 'tool_use') continue;
+    const input = asRecord(block.input) ?? {};
     const arg = [input.file_path, input.path, input.pattern, input.query, input.command]
       .find((v) => typeof v === 'string') as string | undefined;
     const name = String(block.name ?? 'tool');
