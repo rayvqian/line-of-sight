@@ -1,3 +1,4 @@
+// DEFAULT_THEME is THEMES[0] (bare :root). Order is load-bearing; do not reorder casually.
 export const THEMES = [
   { id: 'gruvbox', label: 'Gruvbox Dark Hard', bg: '#1d2021', accent: '#83a598' },
   { id: 'catppuccin', label: 'Catppuccin Mocha', bg: '#1e1e2e', accent: '#89b4fa' },
@@ -21,8 +22,8 @@ export const MEASURE_VAR = '--measure';
 export const SIZE = { min: 0.85, max: 1.3, step: 0.05, initial: 1 } as const;
 export const MEASURE = { min: 30, max: 60, step: 1, initial: 45 } as const;
 
-/** Inline pre-paint script injected into <head> by Vite so returning readers
- *  never see a theme flash or layout jump before React mounts. */
+/** Vite injects this string as a classic <head> script in index.html. It has no
+ *  module scope: interpolate values here, and do not emit imports. */
 export function prePaintScript(): string {
   const nonDefault = JSON.stringify(NON_DEFAULT_THEMES);
   return `(function(){try{` +
@@ -30,8 +31,9 @@ export function prePaintScript(): string {
     `var t=localStorage.getItem(${JSON.stringify(THEME_KEY)});` +
     `if(${nonDefault}.indexOf(t)!==-1)d.dataset.theme=t;` +
     `var s=parseFloat(localStorage.getItem(${JSON.stringify(SIZE_KEY)}));` +
-    `if(s>=${SIZE.min}&&s<=${SIZE.max})d.style.setProperty(${JSON.stringify(SIZE_VAR)},String(s));` +
     `var m=parseFloat(localStorage.getItem(${JSON.stringify(MEASURE_KEY)}));` +
+    // Out-of-range stored values are skipped, not clamped; CSS defaults apply until TypeControls mounts.
+    `if(s>=${SIZE.min}&&s<=${SIZE.max})d.style.setProperty(${JSON.stringify(SIZE_VAR)},String(s));` +
     `if(m>=${MEASURE.min}&&m<=${MEASURE.max})d.style.setProperty(${JSON.stringify(MEASURE_VAR)},m+'rem');` +
     `}catch(e){}})();`;
 }

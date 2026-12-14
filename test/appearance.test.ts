@@ -12,6 +12,7 @@ import {
   SIZE_KEY,
   SIZE_VAR,
   THEME_KEY,
+  THEMES,
   prePaintScript,
 } from '../web/src/appearance.js';
 
@@ -38,19 +39,35 @@ function runPrePaint(storage: Record<string, string | null>, throwOnRead = false
 }
 
 describe('appearance single source of truth', () => {
-  it('web/src/styles.css defines :root[data-theme] for every non-default theme and no extras', () => {
+  it('DEFAULT_THEME is THEMES[0] and gruvbox; theme order is load-bearing', () => {
+    expect(DEFAULT_THEME).toBe(THEMES[0].id);
+    expect(DEFAULT_THEME).toBe('gruvbox');
+  });
+
+  it('styles.css :root[data-theme] selectors are exactly the non-default themes, ignoring order', () => {
     const css = fs.readFileSync(path.join(ROOT, 'web/src/styles.css'), 'utf8');
     const cssThemes = [...css.matchAll(/:root\[data-theme="([^"]+)"\]/g)].map((m) => m[1]!);
-    expect(cssThemes).toEqual([...NON_DEFAULT_THEMES]);
+    expect([...cssThemes].sort()).toEqual([...NON_DEFAULT_THEMES].sort());
+  });
+
+  it('styles.css falls back to the SIZE and MEASURE initials', () => {
+    const css = fs.readFileSync(path.join(ROOT, 'web/src/styles.css'), 'utf8');
     expect(css).toContain(`var(${SIZE_VAR}, ${SIZE.initial})`);
     expect(css).toContain(`var(${MEASURE_VAR}, ${MEASURE.initial}rem)`);
   });
 
-  it('web/index.html does not duplicate appearance keys or theme names', () => {
+  it('web/index.html source does not duplicate appearance storage keys', () => {
     const html = fs.readFileSync(path.join(ROOT, 'web/index.html'), 'utf8');
     expect(html).not.toContain(THEME_KEY);
     expect(html).not.toContain(SIZE_KEY);
     expect(html).not.toContain(MEASURE_KEY);
+  });
+
+  it('prePaintScript emits a classic script: document and localStorage only, no imports', () => {
+    const src = prePaintScript();
+    expect(src).toContain('document.documentElement');
+    expect(src).toContain('localStorage.getItem');
+    expect(src).not.toMatch(/\bimport\b|\brequire\s*\(/);
   });
 
   it('prePaintScript applies every non-default theme and ignores default/unknown values', () => {
