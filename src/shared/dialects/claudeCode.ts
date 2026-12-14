@@ -97,6 +97,7 @@ function editDiff(b: RenderBlock): EditPair[] | null {
   if (b.toolName === 'MultiEdit' && Array.isArray(i.edits)) {
     const pairs: EditPair[] = [];
     for (const e of i.edits) {
+      if (!e || typeof e !== 'object' || Array.isArray(e)) continue;
       const ed = e as Record<string, unknown>;
       if (typeof ed.old_string === 'string' && typeof ed.new_string === 'string') {
         pairs.push({ oldText: ed.old_string, newText: ed.new_string });

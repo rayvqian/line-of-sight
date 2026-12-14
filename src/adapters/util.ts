@@ -4,6 +4,10 @@ export function str(v: unknown): string | null {
   return typeof v === 'string' ? v : null;
 }
 
+export function asRecord(v: unknown): Record<string, unknown> | null {
+  return v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
 export function parseTs(v: unknown): number {
   const t = typeof v === 'string' ? Date.parse(v) : NaN;
   return Number.isNaN(t) ? 0 : t;
