@@ -5,10 +5,10 @@ import type { ResponderRequest } from '../src/responders/types.js';
 
 // A pre-spawned process is only observable through spawn() and its stdin, so
 // both are faked here; nothing in this file starts a real `claude`.
-const spawn = vi.fn(() => new FakeChild());
+const spawn = vi.fn((..._args: [string, string[], Record<string, unknown>?]) => new FakeChild());
 vi.mock('node:child_process', async (orig) => ({
   ...(await orig<typeof import('node:child_process')>()),
-  spawn: (...args: unknown[]) => spawn(...(args as [])),
+  spawn: (...args: [string, string[], Record<string, unknown>?]) => spawn(...args),
 }));
 
 let config: { responderModel?: string; responderEffort?: string } = {};
