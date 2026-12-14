@@ -5,6 +5,7 @@ import type { Responder } from '../src/responders/types.js';
 let answering: { resolve: (s: string) => void; signal: AbortSignal } | null = null;
 const fake: Responder = {
   id: 'fake' as Responder['id'],
+  options: null,
   available: async () => true,
   answer: (_req, onChunk, signal, _onStatus, onModel) => new Promise((resolve, reject) => {
     onModel?.('claude-test-1');
