@@ -4,24 +4,6 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Line of Sight</title>
-    <script>
-      // Runs before first paint. ThemeRow/TypeControls in App.tsx set the
-      // same attribute/properties, but React mounts after the first frame, so
-      // without this a dark-mode reader gets a white flash — and a resized one
-      // a layout jump — on every load. Keys, ranges and property names must
-      // stay in sync with App.tsx. Out-of-range values are skipped, not
-      // clamped: the CSS defaults take over, and TypeControls clamps on mount.
-      try {
-        var d = document.documentElement;
-        var t = localStorage.getItem('sight:theme');
-        // Only non-default themes need the attribute; the bare :root is gruvbox.
-        if (t === 'catppuccin' || t === 'tokyo-night' || t === 'dracula' || t === 'light') d.dataset.theme = t;
-        var s = parseFloat(localStorage.getItem('sight:font-scale'));
-        if (s >= 0.85 && s <= 1.3) d.style.setProperty('--font-scale', String(s));
-        var m = parseFloat(localStorage.getItem('sight:measure'));
-        if (m >= 30 && m <= 60) d.style.setProperty('--measure', m + 'rem');
-      } catch (e) { /* private mode / storage disabled — fall back to defaults */ }
-    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -134,7 +134,7 @@ describe('POST /api/sessions/:id/reingest', () => {
       title: 'child', startedAt: ts, updatedAt: ts, messageCount: 0, parentId: 'p' });
     store.appendEvents('p', [{ kind: 'message', id: 'm1', role: 'user', ts, blocks: [{ type: 'text', markdown: 'hi' }] }], 100);
     const fed: string[] = [];
-    const app = buildServer(store, new SseHub(), () => new Map(), (f) => fed.push(f));
+    const app = buildServer(store, new SseHub(), () => new Map(), (f) => { fed.push(f); });
     const res = await app.inject({ method: 'POST', url: '/api/sessions/p/reingest' });
     expect(res.json()).toEqual({ ok: true, sessions: 2 });
     expect(fed).toEqual(['/p.jsonl', '/p/subagents/agent-c.jsonl']);
