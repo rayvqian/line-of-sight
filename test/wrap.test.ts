@@ -31,24 +31,24 @@ afterEach(() => {
   vi.resetModules();
 });
 
-/** Run `sight claude` against the given port until the agent is spawned. */
-async function wrapOn(port: number): Promise<void> {
+/** Run `sight <agent>` against the given port until the agent is spawned. */
+async function wrapOn(agent: string, port: number): Promise<void> {
   vi.stubEnv('SIGHT_PORT', String(port));
-  process.argv = [argv[0]!, 'sight', 'claude'];
+  process.argv = [argv[0]!, 'sight', agent];
   await import('../src/cli/index.js');
-  await vi.waitFor(() => expect(spawned.some((s) => s.cmd === 'claude')).toBe(true), { timeout: 3000 });
+  await vi.waitFor(() => expect(spawned.some((s) => s.cmd === agent)).toBe(true), { timeout: 3000 });
 }
 
 const enoent = Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' });
 
-describe('sight claude wrapper (fail-open)', () => {
+describe.each(['claude', 'codex'])('sight %s wrapper (fail-open)', (agent) => {
   it('survives a missing browser opener (no open/xdg-open)', async () => {
     server = http.createServer((_req, res) => {
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({ ok: true, pid: 1, startedAt: Date.now(), viewers: 0, viewerSeen: 0 }));
     });
     await new Promise<void>((r) => server!.listen(0, '127.0.0.1', r));
-    await wrapOn((server.address() as AddressInfo).port);
+    await wrapOn(agent, (server.address() as AddressInfo).port);
     const opener = spawned.find((s) => s.cmd === 'open' || s.cmd === 'xdg-open');
     expect(opener).toBeDefined();
     expect(() => opener!.child.emit('error', enoent)).not.toThrow();
@@ -60,7 +60,7 @@ describe('sight claude wrapper (fail-open)', () => {
     await new Promise<void>((r) => probe.listen(0, '127.0.0.1', r));
     const port = (probe.address() as AddressInfo).port;
     await new Promise((r) => probe.close(r));
-    await wrapOn(port);
+    await wrapOn(agent, port);
     const daemon = spawned.find((s) => s.cmd === process.execPath);
     expect(daemon).toBeDefined();
     expect(() => daemon!.child.emit('error', enoent)).not.toThrow();

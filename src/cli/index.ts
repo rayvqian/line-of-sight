@@ -63,13 +63,13 @@ function readPid(): number | null {
   }
 }
 
+function spawnDetached(cmd: string, args: string[]): void {
+  spawn(cmd, args, { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+}
+
 function spawnDaemon(): void {
   fs.mkdirSync(SIGHT_DIR, { recursive: true });
-  const child = spawn(process.execPath, [DAEMON_ENTRY], { detached: true, stdio: 'ignore' });
-  // spawn failures arrive as an async 'error' event; unheard, it kills the
-  // wrapper and orphans the agent on the terminal (fail-open)
-  child.on('error', () => {});
-  child.unref();
+  spawnDetached(process.execPath, [DAEMON_ENTRY]);
 }
 
 async function startDaemon(): Promise<boolean> {
@@ -85,9 +85,7 @@ async function startDaemon(): Promise<boolean> {
 }
 
 function openBrowser(): void {
-  const cmd = process.platform === 'darwin' ? 'open' : 'xdg-open';
-  // no opener on PATH (headless Linux, WSL, containers): no tab, nothing else
-  spawn(cmd, [URL_BASE], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+  spawnDetached(process.platform === 'darwin' ? 'open' : 'xdg-open', [URL_BASE]);
 }
 
 /** `sight claude|codex [args...]` — fail-open wrapper (SPEC B4, ARCHITECTURE §8).
