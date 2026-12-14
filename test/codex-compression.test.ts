@@ -19,7 +19,7 @@ const entry = (type: string, payload: unknown) => JSON.stringify({ timestamp: '2
 const user = (text: string) => entry('event_msg', { type: 'item_completed', item: { type: 'UserMessage', content: [{ type: 'text', text }] } });
 const raw = entry('session_meta', { id: ID, cwd: '/synthetic/repo' }) + user('Unicode 归档 evidence') +
   user('Second evidence') + entry('event_msg', { type: 'task_complete' });
-const compress = (text: string) => new zstd!.Compressor({ compressionLevel: 3, checksumFlag: true }).compress(Buffer.from(text));
+const compress = (text: string) => zstd!.compress(Buffer.from(text), { compressionLevel: 3, checksumFlag: true });
 
 describe.skipIf(!zstd)('compressed Codex lifecycle', () => {
   let home: string, plain: string, packed: string, archive: string;
@@ -173,7 +173,7 @@ describe.skipIf(!zstd)('compressed Codex lifecycle', () => {
     ingester.ingestFile(adapter, plain);
     const original = store.getEvents(ID), chat = store.createSideChat(ID, original[0]!.id, 'evidence');
     let bytes = compress(raw);
-    if (damage === 'checksum') bytes[bytes.length - 1] ^= 1;
+    if (damage === 'checksum') bytes[bytes.length - 1] = bytes[bytes.length - 1]! ^ 1;
     if (damage === 'truncated') bytes = bytes.subarray(0, bytes.length - 7);
     if (damage === 'magic') bytes = Buffer.from('invalid');
     fs.writeFileSync(packed, bytes); fs.unlinkSync(plain); await ingester.reingest(plain);

@@ -9,6 +9,7 @@ import type { Responder, ResponderRequest } from '../src/responders/types.js';
 let seen: ResponderRequest | null = null;
 const fake: Responder = {
   id: 'fake' as Responder['id'],
+  options: null,
   available: async () => true,
   answer: async (req) => { seen = req; return 'ok'; },
 };
