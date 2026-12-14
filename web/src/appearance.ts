@@ -23,7 +23,9 @@ export const SIZE = { min: 0.85, max: 1.3, step: 0.05, initial: 1 } as const;
 export const MEASURE = { min: 30, max: 60, step: 1, initial: 45 } as const;
 
 /** Vite injects this string as a classic <head> script in index.html. It has no
- *  module scope: interpolate values here, and do not emit imports. */
+ *  module scope: interpolate values here, and do not emit imports. React mounts
+ *  only after the first paint, so without it a dark theme flashes white and a
+ *  changed font size or line width jumps layout. */
 export function prePaintScript(): string {
   const nonDefault = JSON.stringify(NON_DEFAULT_THEMES);
   return `(function(){try{` +
