@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { LiveSession, RenderBlock, SessionPatch } from '../shared/types.js';
 import type { AgentAdapter } from './types.js';
-import { parseTs, str, truncate } from './util.js';
+import { asRecord, parseTs, str, truncate } from './util.js';
 
 // Line types that carry no conversational content (see SPIKE_NOTES.md);
 // dropped from the event stream. Unknown types still surface: on the tree
@@ -55,7 +55,7 @@ type Json = Record<string, unknown>;
 
 /** One-line human summary for a tool call, e.g. "Read src/foo.ts". */
 function toolSummary(name: string, input: unknown): string {
-  const i = (input ?? {}) as Json;
+  const i = asRecord(input) ?? {};
   const arg = str(i.file_path) ?? str(i.path) ?? str(i.command) ?? str(i.pattern)
     ?? str(i.url) ?? str(i.query) ?? str(i.description) ?? '';
   return truncate(`${name} ${arg}`.trim(), 100);
@@ -66,7 +66,8 @@ function flattenToolResult(content: unknown): string {
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) {
     return content.map((b) => {
-      const blk = b as Json;
+      const blk = asRecord(b);
+      if (!blk) return JSON.stringify(b);
       if (blk.type === 'text' && typeof blk.text === 'string') return blk.text;
       if (blk.type === 'image') return '[image]';
       return JSON.stringify(blk);
@@ -79,7 +80,8 @@ function contentToBlocks(content: unknown): RenderBlock[] {
   if (typeof content === 'string') return [{ type: 'text', markdown: content }];
   if (!Array.isArray(content)) return [{ type: 'raw', json: content }];
   return content.map((b): RenderBlock => {
-    const blk = b as Json;
+    const blk = asRecord(b);
+    if (!blk) return { type: 'raw', json: b };
     switch (blk.type) {
       case 'text':
         return { type: 'text', markdown: str(blk.text) ?? '' };
@@ -101,7 +103,7 @@ function contentToBlocks(content: unknown): RenderBlock[] {
       }
       case 'image': {
         // ponytail: base64 payloads are MBs; drop the data, keep a marker.
-        const source = (blk.source ?? {}) as Json;
+        const source = asRecord(blk.source) ?? {};
         return { type: 'raw', json: { type: 'image', media_type: source.media_type ?? null, note: 'image data omitted' } };
       }
       default:
@@ -206,11 +208,12 @@ function childSignals(line: Json, content: unknown): { taskEnd?: string; workflo
     const m = /<task-notification>[\s\S]*?<tool-use-id>([^<]+)<\/tool-use-id>[\s\S]*?<status>(\w+)<\/status>/.exec(content);
     return m && m[2] !== 'running' ? { taskEnd: m[1]! } : {};
   }
-  const r = line.toolUseResult;
-  if (!r || typeof r !== 'object' || Array.isArray(r)) return {};
-  const res = r as Json;
-  const toolUseId = Array.isArray(content)
-    ? str((content.find((b) => (b as Json).type === 'tool_result') as Json | undefined)?.tool_use_id) : null;
+  const res = asRecord(line.toolUseResult);
+  if (!res) return {};
+  const hit = Array.isArray(content)
+    ? content.map(asRecord).find((b) => b?.type === 'tool_result')
+    : undefined;
+  const toolUseId = hit ? str(hit.tool_use_id) : null;
   if (!toolUseId) return {};
   const runId = str(res.runId);
   if (res.taskType === 'local_workflow' && runId) return { workflowRun: { toolUseId, runId, name: str(res.workflowName) } };
@@ -362,7 +365,7 @@ export function claudeCodeAdapter(root = path.join(os.homedir(), '.claude', 'pro
       }
 
       if (type === 'user' || type === 'assistant') {
-        const message = line.message as Json | null | undefined;
+        const message = asRecord(line.message);
         const content = message?.content;
         if (!message || content == null) {
           return [{ kind: 'unknown', id, ts, raw: line }];
@@ -377,7 +380,7 @@ export function claudeCodeAdapter(root = path.join(os.homedir(), '.claude', 'pro
         // channel, plugin, coordinator, …) with prose in it would read as the
         // user speaking, so it folds too. Tag-only lines (task-notification)
         // stay messages for the dialect's plumbing card.
-        const origin = str((line.origin as Json | undefined)?.kind);
+        const origin = str(asRecord(line.origin)?.kind);
         const notHuman = origin !== null && origin !== 'human'
           && blocks.some((b) => b.type === 'text' && !b.markdown.trimStart().startsWith('<'));
         if (type === 'user' && (line.isMeta === true || notHuman) && !blocks.some((b) => b.type === 'tool_result')) {
@@ -408,16 +411,16 @@ export function claudeCodeAdapter(root = path.join(os.homedir(), '.claude', 'pro
         // carries this text, so this IS the user speaking. Promote it to a
         // user message; non-human origins and drifted shapes stay meta.
         if (type === 'attachment') {
-          const att = (line.attachment ?? {}) as Json;
-          const origin = (att.origin ?? {}) as Json;
-          if (att.type === 'queued_command' && origin.kind === 'human' && typeof att.prompt === 'string') {
+          const att = asRecord(line.attachment);
+          const origin = asRecord(att?.origin);
+          if (att?.type === 'queued_command' && origin?.kind === 'human' && typeof att.prompt === 'string') {
             return [{ kind: 'message', id, ts, role: 'user', parentId,
               blocks: [{ type: 'text', markdown: att.prompt }] }];
           }
         }
         const subtype = type === 'system'
           ? str(line.subtype)
-          : str((line.attachment as Json | undefined)?.type as unknown);
+          : str(asRecord(line.attachment)?.type);
         // turn_duration: pure timing bookkeeping, one per turn — drop
         if (type === 'system' && subtype === 'turn_duration') return [];
         if (type === 'attachment' && subtype && ATTACHMENT_DROP.has(subtype)) return [];

@@ -309,11 +309,17 @@ export function hasEventHead(event: StoredEvent, dialect: Dialect): boolean {
     && !plumbingOf(event, dialect);
 }
 
+function asObj(v: unknown): Record<string, unknown> | null {
+  return v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
 /** `unknown: <type chain>` so a fold can be triaged without opening it —
  *  the common envelope keys of both transcript formats, not adapter logic. */
 function unknownLabel(raw: unknown): string {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>;
-  const chain = [r.type, r.kind, r.payload?.type, r.payload?.item?.type, r.payload?.item?.kind]
+  const r = asObj(raw);
+  const payload = asObj(r?.payload);
+  const item = asObj(payload?.item);
+  const chain = [r?.type, r?.kind, payload?.type, item?.type, item?.kind]
     .filter((s): s is string => typeof s === 'string');
   return chain.length ? `unknown: ${chain.join('/')}` : 'unknown entry';
 }
