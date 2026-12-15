@@ -301,6 +301,7 @@ describe('incremental ingest', () => {
     const app = buildServer(store, new SseHub(), undefined, p => ingester.reingest(p),
       (id, p) => ingester.reparse(id, p));
     try {
+      await app.ready(); // else the first inject boots fastify while the read runs on
       const first = ingester.reingest(file);
       while (!store.getSession(SESSION)) await new Promise(r => setImmediate(r));
       expect(store.getEvents(SESSION, { limit: 5000 }).length).toBeLessThan(N); // mid-read
