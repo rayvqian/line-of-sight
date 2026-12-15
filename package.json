@@ -33,7 +33,7 @@
   },
   "scripts": {
     "build": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc && vite build web",
-    "typecheck": "tsc --noEmit && tsc -p web --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p web --noEmit && tsc -p tsconfig.test.json --noEmit",
     "test": "vitest run test",
     "dev": "vite web",
     "prepublishOnly": "npm run build",

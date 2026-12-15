@@ -33,7 +33,7 @@ const plumbing = (id: string): StoredEvent => ({
 });
 
 const shape = (items: ReturnType<typeof buildTurns>) =>
-  items.map((i) => (i.type === 'fold' ? `fold(${i.events.map((e) => e.id).join(',')})` : i.event.id));
+  items.map((i) => (i.type === 'event' ? i.event.id : `${i.type}(${i.events.map((e) => e.id).join(',')})`));
 
 describe('buildTurns (step folding: prose always visible)', () => {
   it('folds contiguous tool runs between prose, keeps every text visible', () => {

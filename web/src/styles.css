@@ -71,8 +71,7 @@ html, body, #root { height: 100%; margin: 0; }
    sizing otherwise inherits. 106.25% = 17px at the 16px default, which puts an
    x-height of 0.508em at ~0.20° from 50cm on a default-scaled MacBook Pro —
    roughly a printed book's angular size.
-   --font-scale is the reader's own multiplier on top (Aa control — set by
-   TypeControls in App.tsx and the pre-paint script in index.html). */
+   --font-scale is the reader's own multiplier on top (Aa control, web/src/appearance.ts). */
 html { font-size: calc(106.25% * var(--font-scale, 1)); }
 body {
   background: var(--bg); color: var(--fg);
