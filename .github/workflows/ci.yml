@@ -24,3 +24,10 @@ jobs:
       - run: npm run typecheck
       - run: npm run test
       - run: npm run build
+      # The viewer is the same in every cell; one Chrome run is enough.
+      - name: Walk the feature map
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 22
+        run: |
+          node tools/verify/sight-verify.mjs launch
+          node tools/verify/sight-verify.mjs doctor
+          node tools/verify/sight-verify.mjs walk
