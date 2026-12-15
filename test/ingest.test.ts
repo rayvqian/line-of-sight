@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { claudeCodeAdapter } from '../src/adapters/claudeCode.js';
 import { Ingester } from '../src/daemon/ingest.js';
+import { buildServer, SseHub } from '../src/daemon/server.js';
 import { Store, unknownCensus } from '../src/store/store.js';
 
 const SESSION = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
@@ -292,5 +293,23 @@ describe('incremental ingest', () => {
     expect(a.matches(path.join(root, '-tmp-proj', SESSION, 'memory', 'notes.md'))).toBe(false);
     // right filename, wrong depth
     expect(a.matches(path.join(root, '-tmp-proj', 'subagents', 'agent-x.jsonl'))).toBe(false);
+  });
+
+  it('a reingest that lands between batches of a queued ingest loses no rows', async () => {
+    const N = 1000; // > 256 lines: the queued read yields between batches
+    fs.writeFileSync(file, Array.from({ length: N }, (_, i) => line(`u${i}`, `m${i}`)).join(''));
+    const app = buildServer(store, new SseHub(), undefined, p => ingester.reingest(p),
+      (id, p) => ingester.reparse(id, p));
+    try {
+      const first = ingester.reingest(file);
+      while (!store.getSession(SESSION)) await new Promise(r => setImmediate(r));
+      expect(store.getEvents(SESSION, { limit: 5000 }).length).toBeLessThan(N); // mid-read
+      const res = await app.inject({ method: 'POST', url: `/api/sessions/${SESSION}/reingest` });
+      expect(res.json()).toEqual({ ok: true, sessions: 1 });
+      await first;
+      await ingester.idle();
+      expect(store.getEvents(SESSION, { limit: 5000 })).toHaveLength(N);
+      expect(store.getSessionByPath(file)?.byteOffset).toBe(fs.statSync(file).size);
+    } finally { await app.close(); }
   });
 });

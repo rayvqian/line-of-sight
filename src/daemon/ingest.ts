@@ -161,6 +161,23 @@ export class Ingester {
     await this.idle();
   }
 
+  /** Re-parse a session from byte 0 (`sight reingest`). The reset is part
+   *  of the queued job that re-reads the file: run outside the queue, it
+   *  could land between another job's batches, whose later batches then
+   *  advance the checkpoint past the rows it just dropped. */
+  async reparse(id: string, filePath: string): Promise<void> {
+    const adapter = this.adapters.find((a) => a.matches(filePath));
+    if (!adapter) return;
+    void this.enqueue(() => {
+      // a compressed source replays whole and atomically: keep the view up
+      // until the replay lands, just forget which file it came from
+      if (adapter.compressed?.matches(filePath)) this.store.invalidateSource(id);
+      else this.store.resetSession(id);
+      return this.ingestQueued(adapter, filePath);
+    });
+    await this.idle();
+  }
+
   ingestFile(adapter: AgentAdapter, filePath: string): void | Promise<void> {
     return this.runIngest(adapter, filePath, false);
   }
