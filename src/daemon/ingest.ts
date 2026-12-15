@@ -143,11 +143,13 @@ export class Ingester {
 
   /** Serialize ingest work so concurrent fs events can't interleave on one
    *  file. Each job starts on a fresh macrotask, so I/O callbacks (health
-   *  probes, SSE writes, fs events) get the loop between jobs. */
+   *  probes, SSE writes, fs events) get the loop between jobs. A job that
+   *  throws is logged here, so the chain stays resolved for the next one. */
   private enqueue(fn: () => void | Promise<void>): Promise<void> {
     this.queue = this.queue
       .then(() => new Promise<void>((resolve) => setImmediate(resolve)))
-      .then(fn, (e) => this.log(`ingest error: ${String(e)}`));
+      .then(fn)
+      .catch((e) => this.log(`ingest error: ${String(e)}`));
     return this.queue;
   }
 
