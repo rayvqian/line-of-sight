@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inspect, isDeepStrictEqual } from 'node:util';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 // One knob isolates a second instance: the port also names the scratch dir.
@@ -99,7 +100,9 @@ async function doctor() {
 }
 
 // Runs a Playwright script (stdin, or a file argument) against a fresh headless
-// Chrome. In scope: page (baseURL = this instance), shot(name), select(locator), seeds.
+// Chrome. In scope: page (baseURL = this instance), shot(name), select(locator),
+// check(label, actual, expected), seeds. A browser console.error or uncaught
+// page error fails the run.
 async function drive(code, failShot = 'failure') {
   const st = readState();
   if (!st) die('not launched; run launch first');
@@ -111,8 +114,10 @@ async function drive(code, failShot = 'failure') {
   });
   context.setDefaultTimeout(5000); // the app is local; a 30s wait only hides a wrong selector
   const page = await context.newPage();
-  page.on('console', (m) => { if (m.type() === 'error') console.log('[console.error]', m.text()); });
-  page.on('pageerror', (e) => console.log('[pageerror]', e.message));
+  const pageErrors = [];
+  const pageError = (line) => { pageErrors.push(line); console.log(line); };
+  page.on('console', (m) => { if (m.type() === 'error') pageError(`[console.error] ${m.text()}`); });
+  page.on('pageerror', (e) => pageError(`[pageerror] ${e.message}`));
   const shot = async (name) => {
     const f = path.join(evidenceDir(st), `${name}.png`);
     await page.screenshot({ path: f });
@@ -137,9 +142,17 @@ async function drive(code, failShot = 'failure') {
     await page.mouse.move(b.x + b.w - 1, b.y + b.h / 2, { steps: 5 });
     await page.mouse.up();
   };
+  // Print a value and fail unless it is the expected one: a RegExp is tested
+  // against the value, anything else must be deeply equal.
+  const check = (label, actual, expected) => {
+    console.log(`${label}:`, actual);
+    const ok = expected instanceof RegExp ? expected.test(String(actual)) : isDeepStrictEqual(actual, expected);
+    if (!ok) throw new Error(`${label}: expected ${inspect(expected)}, got ${inspect(actual)}`);
+  };
   const AsyncFunction = (async () => {}).constructor;
   try {
-    await new AsyncFunction('page', 'shot', 'select', 'seeds', code)(page, shot, select, SEEDS);
+    await new AsyncFunction('page', 'shot', 'select', 'check', 'seeds', code)(page, shot, select, check, SEEDS);
+    if (pageErrors.length) throw new Error(`page reported ${pageErrors.length} error(s): ${pageErrors[0]}`);
   } catch (e) {
     await shot(failShot).catch(() => {});
     throw e;
@@ -198,7 +211,7 @@ switch (cmd) {
     console.log(`usage: sight-verify.mjs <command>
   launch            seed an isolated HOME from test/fixtures and start the daemon on port ${PORT}
   doctor            read-only health check of that instance (exit 1 on any FAIL)
-  drive [file]      run a Playwright script (stdin or file) in headless Chrome; scope: page, shot(name), select(locator), seeds
+  drive [file]      run a Playwright script (stdin or file) in headless Chrome; scope: page, shot(name), select(locator), check(label, actual, expected), seeds
   walk              run every drive script under features/, in README order (exit 1 on any FAIL)
   sight <args...>   run the built sight CLI against the isolated instance
   cleanup           stop the daemon this harness started and remove its HOME (evidence is kept)

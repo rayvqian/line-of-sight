@@ -29,19 +29,18 @@ await shot('ask-button');
 
 await page.locator('.ask-btn').click();
 await page.locator('.side-panel').waitFor();
-console.log('anchor:', await page.locator('.side-panel .anchor').innerText());
-console.log('presets:', await page.locator('.side-panel .preset').allInnerTexts());
-console.log('chip:', await page.locator('.session-header .chip', { hasText: 'Asks' }).innerText());   // Asks · 1
+check('anchor', await page.locator('.side-panel .anchor').innerText(), 'Say exactly: hi');
+check('presets', await page.locator('.side-panel .preset').count(), 3);
+check('chip', await page.locator('.session-header .chip', { hasText: 'Asks' }).innerText(), 'Asks · 1');
 await shot('side-panel');
 
 await page.reload();
 await page.locator('.margin-marker').click();
-await page.locator('.side-panel .anchor').waitFor();
-console.log('reopened from marker after reload');
+check('anchor after reload', await page.locator('.side-panel .anchor').innerText(), 'Say exactly: hi');
 
 await page.locator('.side-panel button', { hasText: 'Delete' }).click();
 await page.locator('.margin-marker').waitFor({ state: 'detached' });
-console.log('chip after delete:', await page.locator('.session-header .chip', { hasText: 'Asks' }).innerText());   // Asks · 0
+check('chip after delete', await page.locator('.session-header .chip', { hasText: 'Asks' }).innerText(), 'Asks · 0');
 ```
 
 End state that proves it: the anchor equals the selected text; the chip
@@ -67,3 +66,6 @@ after Delete the marker is gone and the chip reads `Asks · 0`.
   Wait for the marker to detach, not for the panel.
 - The selection must sit inside a single message. Dragging across two
   messages shows no button, by design.
+- A run that fails before the Delete step leaves its side chat in the
+  instance: the next run finds the anchor text twice and the chip one higher.
+  `cleanup` and `launch` before running again.
