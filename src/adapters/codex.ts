@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { LiveSession, NormalizedEvent, RenderBlock, SessionPatch } from '../shared/types.js';
 import type { AgentAdapter } from './types.js';
 import { codexFingerprint, compressedLines } from './codexRollout.js';
-import { parseTs, str, truncate } from './util.js';
+import { asRecord, parseTs, str, truncate } from './util.js';
 
 // Codex CLI rollout transcripts (0.150.x–0.153.x, SPIKE_NOTES 2026-08-27 and
 // 2026-09-05):
@@ -44,15 +44,13 @@ const ECHOED = new Set(['message', 'reasoning', 'custom_tool_call_output']);
 
 type Json = Record<string, unknown>;
 
-function object(value: unknown): Json {
-  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Json : {};
-}
+const object = (value: unknown): Json => asRecord(value) ?? {};
 
 /** Join an item content array ({type:'text'|'Text', text}) to markdown. */
 function contentText(content: unknown): string {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
-  return content.map((c) => str((c as Json).text) ?? '').filter(Boolean).join('\n');
+  return content.map((c) => str(asRecord(c)?.text) ?? '').filter(Boolean).join('\n');
 }
 
 /** One JSON string literal out of code-mode exec text —
@@ -129,7 +127,7 @@ function itemToEvents(item: Json, ts: number, fallbackId: string): NormalizedEve
       return [{ kind: 'message', id, ts, role: 'assistant', blocks }];
     }
     case 'FileChange': {
-      const changes = (item.changes ?? {}) as Json;
+      const changes = object(item.changes);
       const files = Object.keys(changes);
       const blocks: RenderBlock[] = [
         { type: 'tool_use', id, toolName: 'apply_patch',
@@ -156,9 +154,12 @@ function itemToEvents(item: Json, ts: number, fallbackId: string): NormalizedEve
       // stay unknown until seen.
       if (item.kind !== 'web.search') return [{ kind: 'unknown', id, ts, raw: item }];
       const query = str(item.query) ?? '';
-      const results = (Array.isArray(item.results) ? item.results : []) as Json[];
+      const results = Array.isArray(item.results) ? item.results : [];
       const output = results
-        .map((r) => `${str(r.title) ?? ''}\n  ${str(r.url) ?? ''}`.trim()).filter(Boolean).join('\n');
+        .map((raw) => {
+          const r = asRecord(raw);
+          return r ? `${str(r.title) ?? ''}\n  ${str(r.url) ?? ''}`.trim() : '';
+        }).filter(Boolean).join('\n');
       const blocks: RenderBlock[] = [
         { type: 'tool_use', id, toolName: 'web_search',
           summary: truncate(`web_search ${query}`.trim(), 100), input: { query } },
@@ -318,7 +319,7 @@ export function codexAdapter(root = path.join(os.homedir(), '.codex', 'sessions'
 
       const type = str(line.type);
       const ts = parseTs(line.timestamp);
-      const payload = (line.payload ?? {}) as Json;
+      const payload = object(line.payload);
 
       if (type === 'session_meta') {
         // Forked context may echo the parent's header later in the child
@@ -399,8 +400,10 @@ export function codexAdapter(root = path.join(os.homedir(), '.codex', 'sessions'
           // Desktop multi-agent: one agent's message to another (a sub-agent's
           // final answer, the root's instructions); the only plaintext copy
           const id = str(payload.id) ?? fallbackId;
-          const output = (Array.isArray(payload.content) ? payload.content as Json[] : [])
-            .filter((c) => c.type === 'input_text').map((c) => str(c.text) ?? '').filter(Boolean).join('\n');
+          const output = (Array.isArray(payload.content) ? payload.content : [])
+            .map(asRecord)
+            .filter((c): c is Json => c?.type === 'input_text')
+            .map((c) => str(c.text) ?? '').filter(Boolean).join('\n');
           const route = `${str(payload.author) ?? '?'} → ${str(payload.recipient) ?? '?'}`;
           return [{ kind: 'message', id, ts, role: 'assistant', blocks: [
             { type: 'tool_use', id, toolName: 'agent_message', summary: truncate(`agent_message ${route}`, 100),
