@@ -251,6 +251,16 @@ describe.skipIf(!zstd)('compressed Codex lifecycle', () => {
     expect(store.getSession(ID)?.sourceError).toBeUndefined();
   });
 
+  it('a manual re-parse of a compressed source keeps the view and replays it whole', async () => {
+    fs.writeFileSync(packed, compress(raw)); fs.unlinkSync(plain); await ingester.reingest(packed);
+    const original = store.getEvents(ID);
+    const reset = vi.spyOn(store, 'resetSession'), invalidate = vi.spyOn(store, 'invalidateSource');
+    const replay = vi.spyOn(store, 'replaceSession');
+    await ingester.reparse(ID, packed);
+    expect(reset).not.toHaveBeenCalled(); expect(invalidate).toHaveBeenCalledWith(ID);
+    expect(replay).toHaveBeenCalledTimes(1); expect(store.getEvents(ID)).toEqual(original);
+  });
+
   it('replays a modified compressed source on the same inode without duplicate IDs or stale search', async () => {
     fs.writeFileSync(packed, compress(raw)); fs.unlinkSync(plain); await ingester.reingest(packed);
     const inode = fs.statSync(packed).ino, anchor = store.getEvents(ID)[0]!.id;

@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { claudeCodeAdapter } from '../src/adapters/claudeCode.js';
 import { Ingester } from '../src/daemon/ingest.js';
+import { buildServer, SseHub } from '../src/daemon/server.js';
 import { Store, unknownCensus } from '../src/store/store.js';
 
 const SESSION = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
@@ -292,5 +293,53 @@ describe('incremental ingest', () => {
     expect(a.matches(path.join(root, '-tmp-proj', SESSION, 'memory', 'notes.md'))).toBe(false);
     // right filename, wrong depth
     expect(a.matches(path.join(root, '-tmp-proj', 'subagents', 'agent-x.jsonl'))).toBe(false);
+  });
+
+  it('a reingest that lands between batches of a queued ingest loses no rows', async () => {
+    const N = 1000; // > 256 lines: the queued read yields between batches
+    fs.writeFileSync(file, Array.from({ length: N }, (_, i) => line(`u${i}`, `m${i}`)).join(''));
+    const app = buildServer(store, new SseHub(), undefined, p => ingester.reingest(p),
+      (id, p) => ingester.reparse(id, p));
+    try {
+      await app.ready(); // else the first inject boots fastify while the read runs on
+      const first = ingester.reingest(file);
+      while (!store.getSession(SESSION)) await new Promise(r => setImmediate(r));
+      expect(store.getEvents(SESSION, { limit: 5000 }).length).toBeLessThan(N); // mid-read
+      const res = await app.inject({ method: 'POST', url: `/api/sessions/${SESSION}/reingest` });
+      expect(res.json()).toEqual({ ok: true, sessions: 1 });
+      await first;
+      await ingester.idle();
+      expect(store.getEvents(SESSION, { limit: 5000 })).toHaveLength(N);
+      expect(store.getSessionByPath(file)?.byteOffset).toBe(fs.statSync(file).size);
+    } finally { await app.close(); }
+  });
+
+  const tamper = (id: string, msg: string) => store.db.prepare('UPDATE messages SET blocks_json = ? WHERE session_id = ? AND id = ?')
+    .run(JSON.stringify([{ type: 'text', markdown: 'stale' }]), id, msg);
+
+  it('reparse re-reads a plain transcript from zero, replacing stored rows', async () => {
+    fs.writeFileSync(file, line('u1', 'first') + line('u2', 'second'));
+    ingester.ingestFile(adapter(), file);
+    const original = store.getEvents(SESSION);
+    tamper(SESSION, 'u1');
+    expect(store.getEvents(SESSION)).not.toEqual(original);
+    await ingester.reparse(SESSION, file);
+    expect(store.getEvents(SESSION)).toEqual(original);
+  });
+
+  it('a queued job that throws does not skip the next one', async () => {
+    const OTHER = 'bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee';
+    const other = path.join(root, '-tmp-proj', `${OTHER}.jsonl`);
+    fs.writeFileSync(file, line('u1', 'first'));
+    fs.writeFileSync(other, line('v1', 'other'));
+    ingester.ingestFile(adapter(), file);
+    ingester.ingestFile(adapter(), other);
+    const original = store.getEvents(OTHER);
+    tamper(SESSION, 'u1');
+    tamper(OTHER, 'v1');
+    const reset = vi.spyOn(store, 'resetSession').mockImplementationOnce(() => { throw new Error('busy'); });
+    await Promise.all([ingester.reparse(SESSION, file), ingester.reparse(OTHER, other)]);
+    expect(reset).toHaveBeenCalledTimes(2);
+    expect(store.getEvents(OTHER)).toEqual(original);
   });
 });

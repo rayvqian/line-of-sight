@@ -143,11 +143,13 @@ export class Ingester {
 
   /** Serialize ingest work so concurrent fs events can't interleave on one
    *  file. Each job starts on a fresh macrotask, so I/O callbacks (health
-   *  probes, SSE writes, fs events) get the loop between jobs. */
+   *  probes, SSE writes, fs events) get the loop between jobs. A job that
+   *  throws is logged here, so the chain stays resolved for the next one. */
   private enqueue(fn: () => void | Promise<void>): Promise<void> {
     this.queue = this.queue
       .then(() => new Promise<void>((resolve) => setImmediate(resolve)))
-      .then(fn, (e) => this.log(`ingest error: ${String(e)}`));
+      .then(fn)
+      .catch((e) => this.log(`ingest error: ${String(e)}`));
     return this.queue;
   }
 
@@ -158,6 +160,23 @@ export class Ingester {
     const adapter = this.adapters.find((a) => a.matches(filePath));
     if (!adapter) return;
     void this.enqueue(() => this.ingestQueued(adapter, filePath));
+    await this.idle();
+  }
+
+  /** Re-parse a session from byte 0 (`sight reingest`). The reset is part
+   *  of the queued job that re-reads the file: run outside the queue, it
+   *  could land between another job's batches, whose later batches then
+   *  advance the checkpoint past the rows it just dropped. */
+  async reparse(id: string, filePath: string): Promise<void> {
+    const adapter = this.adapters.find((a) => a.matches(filePath));
+    if (!adapter) return;
+    void this.enqueue(() => {
+      // a compressed source replays whole and atomically: keep the view up
+      // until the replay lands, just forget which file it came from
+      if (adapter.compressed?.matches(filePath)) this.store.invalidateSource(id);
+      else this.store.resetSession(id);
+      return this.ingestQueued(adapter, filePath);
+    });
     await this.idle();
   }
 
