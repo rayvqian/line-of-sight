@@ -24,25 +24,24 @@ toggle sits below the last message.
 ```js
 await page.goto('/s/' + seeds.claude.id);
 await page.locator('.event[data-mid]').first().waitFor();
-console.log('header:', (await page.locator('.session-header').innerText()).replace(/\n/g, ' | '));
+check('header', (await page.locator('.session-header').innerText()).replace(/\n/g, ' | '), /^Deep dive \| claude \| /);
 await shot('transcript-folded');
 
 const fold = page.locator('.turn-fold', { hasText: 'tool call' });
 await fold.locator('summary').first().click();
 await fold.locator('.tool-name', { hasText: 'TaskList' }).waitFor();
-console.log('raw blocks:', await page.locator('.fold.raw').count());
+check('raw blocks', await page.locator('.fold.raw').count(), 2);
 await shot('transcript-fold-open');
 
 const msg = page.locator('.event', { hasText: 'No response requested.' });
 await msg.hover();
 await msg.locator('button[title="Copy Markdown"]').click();
-console.log('clipboard:', await page.evaluate(() => navigator.clipboard.readText()));
+check('clipboard', await page.evaluate(() => navigator.clipboard.readText()), 'No response requested.');
 
 await page.locator('.draft-toggle').click();
 await page.getByPlaceholder('Write your reply here…').fill('draft survives reload');
 await page.reload();
-const kept = await page.getByPlaceholder('Write your reply here…').inputValue();
-if (kept !== 'draft survives reload') throw new Error('draft lost on reload: ' + kept);
+check('draft after reload', await page.getByPlaceholder('Write your reply here…').inputValue(), 'draft survives reload');
 await shot('transcript-draft');
 ```
 

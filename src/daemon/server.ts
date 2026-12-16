@@ -68,7 +68,8 @@ const STALE_BUSY_MS = 15 * 60_000;
 
 export function buildServer(store: Store, hub: SseHub,
     liveSessions: () => Map<string, LiveSession> = () => new Map(),
-    reingest: (filePath: string) => void | Promise<void> = () => {}): FastifyInstance {
+    reingest: (filePath: string) => void | Promise<void> = () => {},
+    reparse: (id: string, filePath: string) => void | Promise<void> = () => {}): FastifyInstance {
   // Fastify's default ('idle') only drops idle keep-alive sockets on close;
   // an open SSE stream (a viewer tab) kept `app.close()` pending forever, so
   // `sight stop` left a daemon that had logged "stopping" and never exited.
@@ -203,13 +204,7 @@ export function buildServer(store: Store, hub: SseHub,
     const session = store.getSession(req.params.id);
     if (!session) return reply.code(404).send({ error: 'not found' });
     const targets = [session, ...store.listChildren(session.id)];
-    for (const s of targets) {
-      // a compressed source replays whole and atomically: keep the view up
-      // until the replay lands, just forget which file it came from
-      if (s.adapter === 'codex' && s.filePath.endsWith('.zst')) store.invalidateSource(s.id);
-      else store.resetSession(s.id);
-      reingest(s.filePath);
-    }
+    for (const s of targets) reparse(s.id, s.filePath);
     return { ok: true, sessions: targets.length };
   });
 

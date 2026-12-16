@@ -85,12 +85,16 @@ In scope:
   prints its path.
 - `select(locator)`: scrolls a single-line element to the middle of the pane
   and selects its text with a real mouse drag. Use it for select-to-ask; a scripted `Selection` fires no `mouseup`.
+- `check(label, actual, expected)`: prints the value and throws unless it
+  equals `expected` (deep equality; a RegExp is tested against the value).
+  Use it for every value the feature file names as its end state.
 - `seeds`: see Launch.
 
 The script is a Node async function body, so `await import('node:fs')` works.
 Browser `console.error` and uncaught page errors are printed as
-`[console.error]` / `[pageerror]`; treat any of them as a finding. When a
-script throws, the helper saves `failure.png` there first.
+`[console.error]` / `[pageerror]` and fail the run once the script ends;
+each one is a finding. When a run fails, the helper saves `failure.png`
+there first.
 
 Selectors: the viewer has few ARIA labels or data attributes. Stable handles
 are `.event[data-mid]` (one per message), visible text, `title` attributes

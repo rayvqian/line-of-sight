@@ -21,20 +21,21 @@ popover is the "Sessions" chip at the top right of a session page.
 await page.goto('/');
 const row = page.locator('.session-row', { hasText: 'Deep dive' });
 await row.waitFor();
-console.log('rows:', await page.locator('.session-row').count());            // 2
-console.log('badge:', await row.locator('.badge').innerText());              // claude
-console.log('dot:', await row.locator('.dot').getAttribute('title'));        // idle | just finished
-console.log('filter options:', await page.locator('.list-controls select option').allInnerTexts());
+check('rows', await page.locator('.session-row').count(), 2);
+check('badge', await row.locator('.badge').innerText(), 'claude');
+check('codex badge', await page.locator('.session-row', { hasText: 'help me better understand' }).locator('.badge').innerText(), 'codex');
+check('dot', await row.locator('.dot').getAttribute('title'), /^(idle|just finished)$/);
+check('filter options', await page.locator('.list-controls select option').allInnerTexts(), ['All projects', '~/projects/line-of-sight']);
 await shot('session-list');
 
 await row.locator('.row-id button').click();
-console.log('copied id:', await page.evaluate(() => navigator.clipboard.readText()));
-if (!page.url().endsWith('/')) throw new Error('copy-id navigated away');
+check('copied id', await page.evaluate(() => navigator.clipboard.readText()), seeds.claude.id);
+check('path after copy', new URL(page.url()).pathname, '/');
 
 await row.click();
 await page.waitForURL('**/s/' + seeds.claude.id);
 await page.locator('.topbar .chip', { hasText: 'Sessions' }).click();
-console.log('popover:', await page.locator('.sessions-list').innerText());
+check('popover', await page.locator('.sessions-list').innerText(), /^No other session is running\./);
 await shot('sessions-popover');
 ```
 
