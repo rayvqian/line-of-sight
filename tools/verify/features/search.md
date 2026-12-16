@@ -24,19 +24,19 @@ const box = page.getByPlaceholder('Search all sessions…');
 await box.fill('Say exactly');
 const hit = page.locator('.search-hit').first();
 await hit.waitFor();
-console.log('group:', await page.locator('.search-group-title').first().innerText());   // Deep dive
-console.log('highlighted:', await hit.locator('mark').allInnerTexts());
+check('group', await page.locator('.search-group-title').first().innerText(), 'Deep dive');
+check('highlighted', await hit.locator('mark').allInnerTexts(), ['Say exactly']);
 await shot('search-results');
 
 await hit.click();
 await page.waitForURL(/\/s\/.+\?m=.+&q=/);
 await page.locator('.event.flash').waitFor();
-console.log('flashed message:', await page.locator('.event.flash').innerText());
+check('flashed message', await page.locator('.event.flash').innerText(), /Say exactly: hi/);
 await shot('search-jump');
 
 await box.fill('zzz-no-such-text');
 await page.locator('.search-results .empty').waitFor();
-console.log('empty state:', await page.locator('.search-results .empty').innerText());
+check('empty state', await page.locator('.search-results .empty').innerText(), 'No matches');
 ```
 
 End state that proves it: the hit sits under the `Deep dive` group with the

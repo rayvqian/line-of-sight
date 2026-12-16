@@ -34,7 +34,7 @@ fs.appendFileSync(seeds.claude.file, JSON.stringify({
 }) + '\n');
 await page.getByText(text).waitFor({ timeout: 2000 });
 console.log('appeared after ms:', Date.now() - t0);
-console.log('events:', before, '->', await page.locator('.event[data-mid]').count());
+check('events', await page.locator('.event[data-mid]').count(), before + 1);
 await shot('live-tail');
 ```
 
