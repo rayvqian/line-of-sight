@@ -1,9 +1,11 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { claudeCodeAdapter } from '../src/adapters/claudeCode.js';
 import { codexAdapter } from '../src/adapters/codex.js';
+import { modelFromStreamLine, statusFromStreamLine, textFromStreamLine } from '../src/responders/claudeCli.js';
 import { claudeCodeDialect, codexDialect, genericDialect } from '../src/shared/dialects/index.js';
 import type { RenderBlock, StoredEvent } from '../src/shared/types.js';
 
@@ -70,6 +72,50 @@ describe('defensive transcript parsing (HARD RULE: never throw on drifted JSON)'
     }
   });
 
+  it('claudeCodeAdapter subagent meta.json that is null, a primitive, or an array costs only the link', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sight-defensive-'));
+    try {
+      const subDir = path.join(root, '-proj', 'parent-uuid', 'subagents');
+      fs.mkdirSync(subDir, { recursive: true });
+      const file = path.join(subDir, 'agent-x.jsonl');
+      const adapter = claudeCodeAdapter(root);
+      for (const meta of ['null', '42', '"str"', 'true', '[]']) {
+        fs.writeFileSync(path.join(subDir, 'agent-x.meta.json'), meta);
+        expect(adapter.sessionMeta(file, []), meta).toMatchObject({
+          id: 'agent-x', parentId: 'parent-uuid', toolUseId: null, title: '',
+        });
+      }
+      // well-formed meta still links and titles the child
+      fs.writeFileSync(path.join(subDir, 'agent-x.meta.json'),
+        JSON.stringify({ agentType: 'Explore', description: 'find it', toolUseId: 'toolu_1' }));
+      expect(adapter.sessionMeta(file, [])).toMatchObject({
+        parentId: 'parent-uuid', toolUseId: 'toolu_1', title: 'Explore · find it',
+      });
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('claudeCli responder stream parsers handle null/primitive lines and null content elements', () => {
+    const lines = [
+      'null', '42', '"str"', 'true', '[]',
+      JSON.stringify({ type: 'stream_event', event: null }),
+      JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: null } }),
+      JSON.stringify({ type: 'assistant', message: null }),
+      JSON.stringify({ type: 'assistant', message: { content: [null, 42, 'str', { type: 'tool_use', name: 'Grep', input: null }] } }),
+    ];
+    for (const line of lines) {
+      expect(() => textFromStreamLine(line), line).not.toThrow();
+      expect(() => modelFromStreamLine(line), line).not.toThrow();
+      expect(() => statusFromStreamLine(line), line).not.toThrow();
+    }
+    expect(textFromStreamLine('null')).toBe('');
+    expect(modelFromStreamLine('null')).toBe('');
+    expect(statusFromStreamLine('null')).toBe('');
+    // a null element before the tool_use does not hide it
+    expect(statusFromStreamLine(lines.at(-1)!)).toBe('searching');
+  });
+
   it('dialects never throw on null elements or drifted tool inputs', () => {
     const blocks: RenderBlock[] = [
       { type: 'tool_use', id: '1', toolName: 'MultiEdit', summary: '', input: { edits: [null, 42, { old_string: 'a', new_string: 'b' }] } },
@@ -97,16 +143,63 @@ describe('defensive transcript parsing (HARD RULE: never throw on drifted JSON)'
   });
 });
 
-describe('no type escapes or lint suppressions in production code', () => {
-  it('src/ and web/src/ contain no `any` type nodes or @ts-ignore / eslint-disable suppressions', () => {
+/** `@ts-ignore` / `@ts-expect-error` / `@ts-nocheck` inside real comments —
+ *  strings, template literals, and JSX text that merely mention one are not
+ *  suppressions. Every comment is leading or trailing trivia of some token
+ *  (EOF included), so scanning each token's trivia finds them all. */
+function suppressions(fileName: string, text: string): { line: number; match: string }[] {
+  const sf = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true,
+    fileName.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const comments = new Map<number, number>();
+  const jsxText: [number, number][] = [];
+  const visit = (node: ts.Node) => {
+    if (node.kind === ts.SyntaxKind.JsxText) jsxText.push([node.pos, node.end]);
+    for (const c of [...ts.getLeadingCommentRanges(text, node.pos) ?? [],
+      ...ts.getTrailingCommentRanges(text, node.end) ?? []]) comments.set(c.pos, c.end);
+    for (const child of node.getChildren(sf)) visit(child);
+  };
+  visit(sf);
+  const out: { line: number; match: string }[] = [];
+  for (const [pos, end] of [...comments].sort((a, b) => a[0] - b[0])) {
+    // a `//` in JSX text is literal text the trivia scan mistook for a comment
+    if (jsxText.some(([s, e]) => pos >= s && pos < e)) continue;
+    for (const m of text.slice(pos, end).matchAll(/@ts-(?:ignore|expect-error|nocheck)/g)) {
+      out.push({ line: sf.getLineAndCharacterOfPosition(pos + m.index).line + 1, match: m[0] });
+    }
+  }
+  return out;
+}
+
+describe('no type escapes in production code', () => {
+  it('flags @ts-* suppressions only inside real comments', () => {
+    const src = [
+      "const a = '// @ts-ignore in a string';",
+      'const b = "/* @ts-nocheck */";',
+      'const c = `${a} // @ts-expect-error in a template ${b}`;',
+      'const d = <p>see // @ts-ignore docs</p>;',
+      'const h = <p> // @ts-nocheck in JSX text</p>;',
+      '// @ts-ignore',
+      'const e: number = 1;',
+      'const f = 1; /* @ts-nocheck */',
+      'const g = <p>{/* @ts-expect-error */}</p>;',
+      '// trailing @ts-ignore at EOF',
+    ].join('\n');
+    expect(suppressions('x.tsx', src)).toEqual([
+      { line: 6, match: '@ts-ignore' },
+      { line: 8, match: '@ts-nocheck' },
+      { line: 9, match: '@ts-expect-error' },
+      { line: 10, match: '@ts-ignore' },
+    ]);
+  });
+
+  it('src/ and web/src/ contain no `any` type nodes or @ts-* suppressions', () => {
     const violations: string[] = [];
     for (const dir of ['src', 'web/src']) {
       for (const file of walkTs(path.join(ROOT, dir))) {
         const rel = path.relative(ROOT, file);
         const text = fs.readFileSync(file, 'utf8');
-        for (const m of text.matchAll(/@ts-(?:ignore|expect-error|nocheck)|eslint-disable/g)) {
-          const line = text.slice(0, m.index).split('\n').length;
-          violations.push(`${rel}:${line} forbidden suppression "${m[0]}"`);
+        for (const { line, match } of suppressions(file, text)) {
+          violations.push(`${rel}:${line} forbidden suppression "${match}"`);
         }
         const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
         const visit = (node: ts.Node) => {

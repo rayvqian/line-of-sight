@@ -154,12 +154,12 @@ function itemToEvents(item: Json, ts: number, fallbackId: string): NormalizedEve
       // stay unknown until seen.
       if (item.kind !== 'web.search') return [{ kind: 'unknown', id, ts, raw: item }];
       const query = str(item.query) ?? '';
-      const results = Array.isArray(item.results) ? item.results : [];
-      const output = results
+      const results = (Array.isArray(item.results) ? item.results : [])
         .map((raw) => {
           const r = asRecord(raw);
           return r ? `${str(r.title) ?? ''}\n  ${str(r.url) ?? ''}`.trim() : '';
-        }).filter(Boolean).join('\n');
+        }).filter(Boolean);
+      const output = results.join('\n');
       const blocks: RenderBlock[] = [
         { type: 'tool_use', id, toolName: 'web_search',
           summary: truncate(`web_search ${query}`.trim(), 100), input: { query } },

@@ -183,7 +183,7 @@ function subagentMeta(filePath: string):
   if (!sub) return null;
   let m: Json = {};
   try {
-    m = JSON.parse(fs.readFileSync(filePath.replace(/\.jsonl$/, '.meta.json'), 'utf8')) as Json;
+    m = asRecord(JSON.parse(fs.readFileSync(filePath.replace(/\.jsonl$/, '.meta.json'), 'utf8'))) ?? {};
   } catch { /* not written yet, unreadable, or gone */ }
   // a workflow subagent's meta has no description; leave the title to its
   // first prompt — the run id it belongs to is the group header, not the row
