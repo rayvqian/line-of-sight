@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LOG_FILE, PID_FILE, PORT, SIGHT_DIR, VERSION } from '../shared/paths.js';
+import { spawnGuarded } from '../shared/spawn.js';
 
 const DAEMON_ENTRY = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'daemon', 'main.js');
 const URL_BASE = `http://127.0.0.1:${PORT}`;
@@ -65,11 +66,8 @@ function readPid(): number | null {
 
 function spawnDaemon(): void {
   fs.mkdirSync(SIGHT_DIR, { recursive: true });
-  const child = spawn(process.execPath, [DAEMON_ENTRY], { detached: true, stdio: 'ignore' });
-  // spawn failures arrive as an async 'error' event; unheard, it kills the
-  // wrapper and orphans the agent on the terminal (fail-open)
-  child.on('error', () => {});
-  child.unref();
+  // a daemon that cannot start is not fatal: the health probes that follow say so
+  spawnGuarded(process.execPath, [DAEMON_ENTRY], { detached: true, stdio: 'ignore' }, () => {}).unref();
 }
 
 async function startDaemon(): Promise<boolean> {
@@ -87,7 +85,7 @@ async function startDaemon(): Promise<boolean> {
 function openBrowser(): void {
   const cmd = process.platform === 'darwin' ? 'open' : 'xdg-open';
   // no opener on PATH (headless Linux, WSL, containers): no tab, nothing else
-  spawn(cmd, [URL_BASE], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+  spawnGuarded(cmd, [URL_BASE], { detached: true, stdio: 'ignore' }, () => {}).unref();
 }
 
 /** `sight claude|codex [args...]` — fail-open wrapper (SPEC B4, ARCHITECTURE §8).
@@ -118,8 +116,7 @@ async function wrap(agent: string, args: string[]): Promise<never> {
     })()]);
   } catch { /* fail-open: never block the agent */ }
 
-  const child = spawn(agent, args, { stdio: 'inherit' });
-  child.on('error', (e: NodeJS.ErrnoException) => {
+  const child = spawnGuarded(agent, args, { stdio: 'inherit' }, (e) => {
     console.error(e.code === 'ENOENT' ? `sight: '${agent}' not found on PATH` : String(e));
     process.exit(127);
   });
