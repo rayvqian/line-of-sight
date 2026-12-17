@@ -1,6 +1,7 @@
-import { type ChildProcess, type ChildProcessWithoutNullStreams, execFile, spawn } from 'node:child_process';
+import { type ChildProcess, type ChildProcessWithoutNullStreams, execFile } from 'node:child_process';
 import path from 'node:path';
 import { readConfig, responderSettings } from '../shared/config.js';
+import { spawnGuarded } from '../shared/spawn.js';
 import { composePrompt } from './prompt.js';
 import { ANTHROPIC_OPTIONS, type Responder, type ResponderRequest } from './types.js';
 
@@ -227,11 +228,11 @@ export const claudeCliResponder: Responder = {
     let child: ChildProcessWithoutNullStreams;
     try {
       // default stdio is pipe on all three — stdin is the point of this spawn
-      child = spawn('claude', CLAUDE_ARGS(null, transcriptDir, opts), { cwd: projectDir ?? transcriptDir });
+      child = spawnGuarded('claude', CLAUDE_ARGS(null, transcriptDir, opts), { cwd: projectDir ?? transcriptDir },
+        () => forget(child));                 // claude missing or unspawnable
     } catch {
       return;
     }
-    child.on('error', () => forget(child));   // claude missing or unspawnable
     child.on('exit', () => forget(child));
     child.stdin.on('error', () => {});        // a broken pipe must not reach the daemon
     const timer = setTimeout(dropWarm, WARM_IDLE_MS);
@@ -247,15 +248,18 @@ export const claudeCliResponder: Responder = {
     // fences the run in (home as cwd would have been no fence at all)
     const transcriptDir = path.dirname(req.sessionFilePath);
     const hot = feed(takeWarm(req.chatId, configKey(opts)), prompt);
-    const child = hot ?? spawn('claude', CLAUDE_ARGS(prompt, transcriptDir, opts), {
-      cwd: req.projectDir ?? transcriptDir,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      signal,
-    });
-    // cancel kills either way: the cold path gets it from spawn's `signal`,
-    // but the warm process predates this AbortSignal
-    if (hot) signal.addEventListener('abort', () => hot.kill(), { once: true });
     return new Promise((resolve, reject) => {
+      const child = hot ?? spawnGuarded('claude', CLAUDE_ARGS(prompt, transcriptDir, opts), {
+        cwd: req.projectDir ?? transcriptDir,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        signal,
+      }, reject); // includes AbortError on signal
+      // the cold path gets cancel and its error listener from the spawn; the
+      // warm process predates this AbortSignal and this promise
+      if (hot) {
+        signal.addEventListener('abort', () => hot.kill(), { once: true });
+        hot.on('error', reject);
+      }
       let answer = '';
       let stderr = '';
       let buf = '';
@@ -274,7 +278,6 @@ export const claudeCliResponder: Responder = {
         }
       });
       child.stderr.on('data', (c: Buffer) => { stderr += c.toString('utf8'); });
-      child.on('error', reject); // includes AbortError on signal
       child.on('close', (code) => {
         if (signal.aborted) return reject(new Error('canceled'));
         if (code !== 0 && !answer) {

@@ -1,8 +1,9 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { codexModels } from '../shared/codexModels.js';
 import { CODEX_ASK_DEFAULTS, readConfig, responderSettings } from '../shared/config.js';
+import { spawnGuarded } from '../shared/spawn.js';
 import { composePrompt } from './prompt.js';
 import { CODEX_OPTIONS, type Responder, type ResponderRequest } from './types.js';
 
@@ -102,13 +103,13 @@ export const codexCliResponder: Responder = {
          onStatus?: (s: string) => void): Promise<string> {
     const { model, effort } = responderSettings('codex-cli', readConfig());
     return new Promise((resolve, reject) => {
-      const child = spawn('codex', CODEX_ARGS(codexPrompt(req), { model, effort }), {
+      const child = spawnGuarded('codex', CODEX_ARGS(codexPrompt(req), { model, effort }), {
         cwd: req.projectDir ?? os.homedir(),
         // stdin MUST be ignored: with a piped stdin, `codex exec` waits for
         // EOF to append it to the prompt and never starts (measured)
         stdio: ['ignore', 'pipe', 'pipe'],
         signal,
-      });
+      }, reject); // includes AbortError on signal
       let answer = '';
       let stderr = '';
       let buf = '';
@@ -130,7 +131,6 @@ export const codexCliResponder: Responder = {
         }
       });
       child.stderr.on('data', (c: Buffer) => { stderr += c.toString('utf8'); });
-      child.on('error', reject); // includes AbortError on signal
       child.on('close', (code) => {
         if (signal.aborted) return reject(new Error('canceled'));
         if (code !== 0 && !answer) {
